@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
 /* =========================================================
    PinjamLab — shared stylesheet
    Sistem Peminjaman Alat & Bahan Lab (TRPL Politani Samarinda)
@@ -492,12 +494,11 @@ img {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 5px;
-  padding: 18px 20px;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
   color: #fff;
   background-color: var(--primary-dark);
-  background-image: url('../assets/hero-workshop.png');
   background-size: cover;
   background-position: center top;
   box-shadow: var(--shadow-md);
@@ -513,21 +514,22 @@ img {
   z-index: 1;
 }
 .hero .eyebrow {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
   color: rgba(255, 255, 255, 0.85);
   text-transform: uppercase;
 }
 .hero h2 {
-  font-size: 23px;
+  font-size: clamp(26px, 7vw, 30px);
   margin: 0;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 .hero p.sub {
-  font-size: 12px;
+  font-size: 15px;
   margin: 0;
+  line-height: 1.5;
   color: rgba(255, 255, 255, 0.85);
 }
 
@@ -542,17 +544,18 @@ img {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-md);
-  background: var(--primary);
+  overflow: hidden;
+  background: #f2f2f2;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
   flex-shrink: 0;
 }
-.brand-mark svg {
-  width: 22px;
-  height: 22px;
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .brand-row .brand-name {
   font-size: 20px;
@@ -565,6 +568,17 @@ img {
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--muted);
+}
+.brand-row .institution-logo {
+  width: 88px;
+  height: 42px;
+  margin-left: auto;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  background: #172554;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 /* ---------- Greeting / CTA (Dashboard) ---------- */
