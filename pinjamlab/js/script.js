@@ -198,7 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
           title: 'Hubungi Admin Lab',
           contentHtml: `
             <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
-              <p style="color:var(--muted);margin:0;">Jika belum memiliki akun atau mengalami kendala akses, hubungi laboran Teknik TRPL Politani Samarinda.</p>
+              <p style="color:var(--muted);margin:0;">Jika belum memiliki akun atau mengalami kendala akses, hubungi admin laboratorium Teknik TRPL Politani Samarinda.</p>
               <div style="background:var(--neutral-50);padding:12px;border-radius:var(--radius-sm);display:flex;flex-direction:column;gap:6px;">
                 <div><strong>Lokasi:</strong> Gedung Laboratorium Teknik Lt. 1</div>
                 <div><strong>Jam Operasional:</strong> Senin – Jumat, 08.00 – 16.00 WITA</div>
@@ -620,6 +620,10 @@ document.addEventListener('DOMContentLoaded', () => {
               primary: true,
               onClick: () => {
                 const code = document.getElementById('manual-code-input')?.value || '1';
+                if (window.PinjamlabWorkflow?.getCurrentUser().role === 'admin') {
+                  showToast('Admin tidak dapat mengajukan peminjaman alat.', 'warning');
+                  return;
+                }
                 showToast(`Nomor barang ${code} ditambahkan ke pengajuan`, 'success');
                 setTimeout(() => {
                   window.location.href = 'form-pengajuan.html';

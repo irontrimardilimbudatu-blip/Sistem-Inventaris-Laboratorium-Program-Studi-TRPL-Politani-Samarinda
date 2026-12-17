@@ -10,6 +10,27 @@ Implementasi presisi desain Figma **"Sistem Peminjaman Alat & Bahan Lab TRPL Pol
    - Atau langsung buka `index.html` di browser Anda (misalnya Google Chrome).
 3. Untuk tampilan terbaik yang menyerupai mobile phone sungguhan, gunakan **Device Mode** di Chrome DevTools (`F12` lalu tekan `Ctrl + Shift + M`).
 
+## Fondasi Backend Lokal
+
+Fondasi PHP + SQLite tersedia sebagai langkah awal menuju aplikasi berbasis server.
+
+1. Jalankan inisialisasi database:
+   ```bat
+   php database/init.php
+   ```
+2. Jalankan server proyek:
+   ```bat
+   start-server.bat
+   ```
+3. Buka `http://localhost:8000`.
+
+Akun demo backend:
+
+- `mahasiswa@pinjamlab.ac.id` / `mahasiswa123`
+- `dosen@pinjamlab.ac.id` / `dosen123`
+- `laboran@pinjamlab.ac.id` / `laboran123`
+- `admin@pinjamlab.ac.id` / `admin123`
+
 ## Struktur Proyek
 
 ```
@@ -34,11 +55,12 @@ pinjamlab/
 ## Fitur Interaktif Mobile yang Berfungsi Penuh
 
 1. **Login (`index.html`)**:
-   - Form email dan pilihan peran Mahasiswa, Dosen, Laboran, atau Admin untuk simulasi lokal (bukan autentikasi sungguhan).
+   - Form email dan pilihan peran Mahasiswa, Dosen, atau Admin untuk simulasi lokal.
+   - Akun demo: `mahasiswa@pinjamlab.ac.id / mahasiswa123`, `dosen@pinjamlab.ac.id / dosen123`, dan `admin@pinjamlab.ac.id / admin123`.
    - Tombol "Eye" untuk melihat/menyembunyikan kata sandi secara dinamis.
    - Checkbox "Ingat saya" interaktif.
    - Tautan "Lupa kata sandi?" membuka modal *bottom sheet* pemulihan akun.
-   - Tautan "Hubungi admin lab" membuka lembar informasi kontak laboran.
+   - Tautan "Hubungi admin lab" membuka lembar informasi kontak admin laboratorium.
    - Tombol "Masuk →" menyimpan peran demo dan menuju Dashboard.
 
 2. **Dashboard (`dashboard.html`)**:

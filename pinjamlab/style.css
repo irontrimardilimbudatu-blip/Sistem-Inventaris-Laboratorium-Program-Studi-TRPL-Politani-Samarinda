@@ -561,10 +561,17 @@ img {
 }
 .brand-row .scope {
   margin-left: auto;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.brand-row .scope img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
 }
 
 /* ---------- Greeting / CTA (Dashboard) ---------- */

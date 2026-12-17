@@ -11,12 +11,44 @@
     stock: Number.parseInt(item.volume, 10) || null,
     damaged: 0
   }));
-  const getInventory = () => readStore(keys.inventory, seedInventory);
-  const getLoans = () => readStore(keys.loans, []);
+  let backendInventory = null;
+  let backendLoans = null;
+  const getInventory = () => backendInventory || readStore(keys.inventory, seedInventory);
+  const getLoans = () => backendLoans || readStore(keys.loans, []);
   const getDraft = () => readStore(keys.draft, []);
-  const saveInventory = (items) => writeStore(keys.inventory, items);
-  const saveLoans = (loans) => writeStore(keys.loans, loans);
+  const saveInventory = (items) => { backendInventory = items; };
+  const saveLoans = (loans) => { backendLoans = loans; };
   const saveDraft = (items) => writeStore(keys.draft, items);
+
+  async function apiRequest(path, options = {}) {
+    const response = await fetch(path, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Permintaan gagal.');
+    return result;
+  }
+
+  async function loadBackendData() {
+    const [inventoryResult, loanResult] = await Promise.all([
+      apiRequest('/api/items.php'),
+      apiRequest('/api/loans.php')
+    ]);
+    backendInventory = inventoryResult.items.map((item) => ({
+      ...item,
+      nomor: Number(item.number),
+      nama: item.name,
+      kategori: item.category,
+      volume: `${item.stock} ${item.unit}`,
+      stock: Number(item.stock),
+      damaged: Number(item.damaged),
+      available: Number(item.available)
+    }));
+    backendLoans = loanResult.loans;
+    window.dataBarangInventaris = backendInventory;
+  }
 
   function readStore(key, initialValue) {
     const stored = localStorage.getItem(key);
@@ -56,6 +88,7 @@
 
   function availableStock(item, excludedLoanId) {
     if (!item || item.stock === null) return null;
+    if (Number.isInteger(item.available)) return item.available;
     return Math.max(0, item.stock - (item.damaged || 0) - reservedQuantity(item.nomor, item.kategori, excludedLoanId));
   }
 
@@ -92,6 +125,10 @@
   }
 
   function addDraftItem(number) {
+    if (currentUser().role === 'admin') {
+      window.showToast('Admin tidak dapat mengajukan peminjaman alat.', 'warning');
+      return false;
+    }
     const item = getItem(number);
     const stock = availableStock(item);
     if (!item || stock === null) {
@@ -136,15 +173,95 @@
           : `Stok tersedia: ${available} dari ${item.stock} · kondisi ${item.damaged ? `${item.damaged} rusak` : 'baik'}${selected ? ` · dipilih ${selected}` : ''}`;
       }
       if (button) {
-        button.disabled = available === null || available === 0;
+        button.disabled = currentUser().role === 'admin' || available === null || available === 0;
         button.setAttribute('aria-label', button.disabled ? `Stok ${item.nama} tidak diketahui atau habis` : `Tambah ${item.nama}`);
       }
     });
   }
 
-  function initCatalog() {
+  function initAdminInventoryForm(list) {
+    const formCard = makeElement('div', 'card workflow-card');
+    formCard.append(makeElement('strong', '', 'Tambah barang inventaris'));
+
+    const nameInput = document.createElement('input');
+    nameInput.className = 'workflow-input';
+    nameInput.placeholder = 'Nama barang';
+    nameInput.required = true;
+
+    const specInput = document.createElement('input');
+    specInput.className = 'workflow-input';
+    specInput.placeholder = 'Spesifikasi';
+    specInput.required = true;
+
+    const categorySelect = document.createElement('select');
+    categorySelect.className = 'workflow-select';
+    ['alat', 'bahan'].forEach((category) => {
+      const option = document.createElement('option');
+      option.value = category;
+      option.textContent = category === 'alat' ? 'Alat' : 'Bahan';
+      categorySelect.appendChild(option);
+    });
+
+    const quantityInput = document.createElement('input');
+    quantityInput.className = 'workflow-input';
+    quantityInput.type = 'number';
+    quantityInput.min = '1';
+    quantityInput.step = '1';
+    quantityInput.placeholder = 'Jumlah/stok';
+    quantityInput.required = true;
+
+    const submit = makeButton('Tambah Barang', 'btn-primary', () => {
+      const nama = nameInput.value.trim();
+      const spesifikasi = specInput.value.trim();
+      const quantity = Number.parseInt(quantityInput.value, 10);
+      if (!nama || !spesifikasi || !Number.isInteger(quantity) || quantity < 1) {
+        window.showToast('Lengkapi nama, spesifikasi, dan jumlah barang.', 'warning');
+        return;
+      }
+
+      const inventory = getInventory();
+      const nomor = inventory.reduce((highest, item) => Math.max(highest, Number(item.nomor) || 0), 0) + 1;
+      const newItem = {
+        nomor,
+        nama,
+        spesifikasi,
+        volume: `${quantity} ${categorySelect.value === 'alat' ? 'Unit' : 'Unit'}`,
+        kategori: categorySelect.value,
+        stock: quantity,
+        damaged: 0
+      };
+      saveInventory([...inventory, newItem]);
+      window.dataBarangInventaris.push({
+        nomor,
+        nama,
+        spesifikasi,
+        volume: newItem.volume,
+        kategori: categorySelect.value
+      });
+      window.showToast(`${nama} berhasil ditambahkan ke inventaris.`, 'success');
+      window.location.reload();
+    });
+
+    formCard.append(nameInput, specInput, categorySelect, quantityInput, submit);
+    list.parentElement.insertBefore(formCard, list);
+  }
+
+  async function initCatalog() {
     const list = document.getElementById('katalog-items-list');
     if (!list) return;
+
+    try {
+      await loadBackendData();
+      window.renderInventoryCatalog(backendInventory);
+    } catch (error) {
+      showMessage(list, error.message);
+      return;
+    }
+
+    if (currentUser().role === 'admin') {
+      document.querySelectorAll('[data-add-item]').forEach((button) => button.remove());
+      document.getElementById('continue-request')?.remove();
+    }
 
     const initialCategory = new URLSearchParams(window.location.search).get('category');
     if (initialCategory === 'alat' || initialCategory === 'bahan') {
@@ -164,7 +281,16 @@
 
     const continueButton = document.getElementById('continue-request');
     if (continueButton) {
+      if (currentUser().role === 'admin') {
+        continueButton.setAttribute('aria-disabled', 'true');
+        continueButton.classList.add('is-disabled');
+      }
       continueButton.addEventListener('click', (event) => {
+        if (currentUser().role === 'admin') {
+          event.preventDefault();
+          window.showToast('Admin tidak dapat mengajukan peminjaman alat.', 'warning');
+          return;
+        }
         if (getDraft().length === 0) {
           event.preventDefault();
           window.showToast('Pilih setidaknya satu barang terlebih dahulu.', 'warning');
@@ -179,15 +305,41 @@
     const form = document.getElementById('login-form');
     if (!form) return;
 
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const email = document.getElementById('email-input').value.trim();
-      const namePart = email.split('@')[0].replace(/[._-]+/g, ' ');
-      const name = namePart.replace(/\b\w/g, (letter) => letter.toUpperCase());
+      const email = document.getElementById('email-input').value.trim().toLowerCase();
+      const password = document.getElementById('password-input').value;
       const role = document.getElementById('role-input').value;
-      writeStore(keys.user, { name, email, role });
-      window.location.href = 'dashboard.html';
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const result = await apiRequest('/api/login.php', {
+          method: 'POST',
+          body: JSON.stringify({ email, password, role })
+        });
+        writeStore(keys.user, result.user);
+        window.location.href = 'dashboard.html';
+      } catch (error) {
+        window.showToast(error.message, 'warning');
+        submit.disabled = false;
+      }
     });
+  }
+
+  async function initProtectedPage() {
+    try {
+      const result = await apiRequest('/api/me.php');
+      if (!result.user) {
+        localStorage.removeItem(keys.user);
+        window.location.href = 'index.html';
+        return;
+      }
+      writeStore(keys.user, result.user);
+      await loadBackendData();
+    } catch (error) {
+      localStorage.removeItem(keys.user);
+      window.location.href = 'index.html';
+    }
   }
 
   function initDashboard() {
@@ -217,10 +369,12 @@
     const links = [
       ['Data Alat', 'katalog.html?category=alat', 'Cari dan lihat stok alat'],
       ['Data Bahan', 'katalog.html?category=bahan', 'Lihat stok bahan praktik'],
-      ['Peminjaman', 'katalog.html', 'Pilih barang dan ajukan peminjaman'],
       ['Riwayat', 'riwayat.html', 'Pantau status dan transaksi']
     ];
-    if (staff) links.splice(3, 0, ['Verifikasi Laboran', 'verifikasi.html', 'Setujui atau tolak pengajuan']);
+    if (['mahasiswa', 'dosen'].includes(user.role)) {
+      links.splice(2, 0, ['Peminjaman', 'katalog.html', 'Pilih barang dan ajukan peminjaman']);
+    }
+    if (staff) links.splice(3, 0, ['Verifikasi Peminjaman', 'verifikasi.html', 'Setujui atau tolak pengajuan']);
     if (staff) links.splice(4, 0, ['Pengembalian', 'pengembalian.html', 'Catat kondisi alat yang kembali']);
     if (user.role === 'admin') links.push(['Laporan', 'laporan.html', 'Ringkasan stok dan transaksi']);
 
@@ -253,7 +407,13 @@
     }
 
     const logout = document.getElementById('logout-btn');
-    logout?.addEventListener('click', () => {
+    logout?.addEventListener('click', async () => {
+      try {
+        await apiRequest('/api/logout.php', { method: 'POST' });
+      } catch (error) {
+        window.showToast(error.message, 'warning');
+        return;
+      }
       localStorage.removeItem(keys.user);
       window.location.href = 'index.html';
     });
@@ -318,6 +478,10 @@
   function initLoanForm() {
     const form = document.getElementById('form-pengajuan');
     if (!form) return;
+    if (!['mahasiswa', 'dosen'].includes(currentUser().role)) {
+      showMessage(form, 'Hanya Mahasiswa dan Dosen yang dapat mengajukan peminjaman.');
+      return;
+    }
     renderDraftItems();
 
     const start = document.getElementById('start-date');
@@ -343,7 +507,7 @@
 
     const submit = document.getElementById('submit-pengajuan-btn');
     if (submit) submit.disabled = getDraft().length === 0;
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const user = currentUser();
       if (user.role !== 'mahasiswa' && user.role !== 'dosen') {
@@ -379,32 +543,45 @@
         return;
       }
 
-      const loan = {
-        id: `PJM-${Date.now().toString().slice(-9)}`,
-        borrower: { name: user.name, email: user.email, role: user.role },
-        items,
-        tanggalPinjam: start.value,
-        tanggalKembali: end.value,
-        keperluan: document.getElementById('keperluan-text').value.trim(),
-        status: 'Menunggu',
-        dibuatPada: new Date().toISOString()
-      };
-      if (!loan.keperluan) {
+      const purpose = document.getElementById('keperluan-text').value.trim();
+      if (!purpose) {
         window.showToast('Keperluan peminjaman wajib diisi.', 'warning');
         return;
       }
-      saveLoans([...getLoans(), loan]);
-      saveDraft([]);
-      writeStore(keys.lastLoan, loan.id);
-      window.location.href = `konfirmasi.html?loan=${encodeURIComponent(loan.id)}`;
+      const submit = document.getElementById('submit-pengajuan-btn');
+      submit.disabled = true;
+      try {
+        const result = await apiRequest('/api/loans.php', {
+          method: 'POST',
+          body: JSON.stringify({
+            startDate: start.value,
+            endDate: end.value,
+            purpose,
+            items: items.map((item) => ({ number: item.nomor, quantity: item.jumlah }))
+          })
+        });
+        saveDraft([]);
+        window.location.href = `konfirmasi.html?loan=${encodeURIComponent(result.loan.id)}`;
+      } catch (error) {
+        window.showToast(error.message, 'warning');
+        submit.disabled = false;
+      }
     });
   }
 
-  function initConfirmation() {
+  async function initConfirmation() {
     const container = document.getElementById('confirmation-content');
     if (!container) return;
-    const loanId = new URLSearchParams(window.location.search).get('loan') || localStorage.getItem(keys.lastLoan);
-    const loan = getLoans().find((entry) => entry.id === loanId);
+    const loanId = new URLSearchParams(window.location.search).get('loan');
+    let loan = null;
+    try {
+      if (loanId) {
+        const result = await apiRequest(`/api/loans.php?id=${encodeURIComponent(loanId)}`);
+        loan = result.loans[0] || null;
+      }
+    } catch (error) {
+      window.showToast(error.message, 'warning');
+    }
     if (!loan) {
       const status = document.getElementById('confirm-status');
       status.textContent = 'Belum tersedia';
@@ -467,7 +644,7 @@
     if (adminOnly ? role !== 'admin' : !['laboran', 'admin'].includes(role)) {
       showMessage(container, adminOnly
         ? 'Halaman ini hanya dapat diakses Admin.'
-        : 'Halaman ini hanya dapat diakses Laboran atau Admin.');
+        : 'Halaman ini hanya dapat diakses Dosen atau Admin.');
       return false;
     }
     return true;
@@ -506,24 +683,7 @@
         reason.setAttribute('aria-label', `Alasan penolakan ${loan.id}`);
         const actions = makeElement('div', 'workflow-actions');
         actions.append(
-          makeButton('Setujui', 'btn-primary', () => {
-            const insufficient = loan.items.find((entry) => {
-              const available = availableStock(getItem(entry.nomor));
-              return available === null || entry.jumlah > available;
-            });
-            if (insufficient) {
-              window.showToast(`Stok ${insufficient.nama} tidak cukup untuk disetujui.`, 'warning');
-              return;
-            }
-            updateLoan(loan.id, (current) => ({
-              ...current,
-              status: 'Disetujui',
-              disetujuiOleh: currentUser().name,
-              disetujuiPada: new Date().toISOString()
-            }));
-            window.showToast('Pengajuan disetujui.', 'success');
-            renderVerification();
-          }),
+          makeButton('Setujui', 'btn-primary', () => processLoanAction(loan.id, 'approve')),
           makeButton('Tolak', 'btn-outline', () => {
             const reasonText = reason.value.trim();
             if (!reasonText) {
@@ -531,62 +691,34 @@
               reason.focus();
               return;
             }
-            updateLoan(loan.id, (current) => ({
-              ...current,
-              status: 'Ditolak',
-              alasanPenolakan: reasonText,
-              ditolakOleh: currentUser().name,
-              ditolakPada: new Date().toISOString()
-            }));
-            window.showToast('Pengajuan ditolak dan alasannya dicatat.', 'success');
-            renderVerification();
+            processLoanAction(loan.id, 'reject', { reason: reasonText });
           })
         );
         card.append(reason, actions);
       } else {
         card.append(
           makeElement('p', 'workflow-note', `Disetujui oleh ${loan.disetujuiOleh || 'Laboran'}. Catat pengambilan barang saat diserahkan.`),
-          makeButton('Catat Pengambilan', 'btn-primary', () => recordPickup(loan.id))
+          makeButton('Catat Pengambilan', 'btn-primary', () => processLoanAction(loan.id, 'pickup'))
         );
       }
       list.appendChild(card);
     });
   }
 
-  function updateLoan(id, updater) {
-    saveLoans(getLoans().map((loan) => loan.id === id ? updater(loan) : loan));
-  }
-
-  function recordPickup(id) {
-    const loan = getLoans().find((entry) => entry.id === id);
-    if (!loan || loan.status !== 'Disetujui') return;
-    const inventory = getInventory();
-    const materials = loan.items.filter((item) => item.kategori === 'bahan');
-    const unavailable = loan.items.find((entry) => {
-      const item = inventory.find((stockItem) => stockItem.nomor === entry.nomor);
-      return !item || item.stock === null || availableStock(item, loan.id) < entry.jumlah;
-    });
-    if (unavailable) {
-      window.showToast(`Stok ${unavailable.nama} tidak cukup saat pengambilan.`, 'warning');
-      return;
+  async function processLoanAction(id, action, extra = {}) {
+    try {
+      await apiRequest('/api/loan-action.php', {
+        method: 'POST',
+        body: JSON.stringify({ id, action, ...extra })
+      });
+      await loadBackendData();
+      window.showToast('Perubahan berhasil disimpan.', 'success');
+      renderVerification();
+      renderReturns();
+      if (document.getElementById('riwayat-container')) initHistory();
+    } catch (error) {
+      window.showToast(error.message, 'warning');
     }
-    materials.forEach((entry) => {
-      const item = inventory.find((stockItem) => stockItem.nomor === entry.nomor);
-      item.stock -= entry.jumlah;
-    });
-    saveInventory(inventory);
-    const hasTools = loan.items.some((item) => item.kategori === 'alat');
-    updateLoan(id, (current) => ({
-      ...current,
-      status: hasTools ? 'Dipinjam' : 'Selesai',
-      diambilPada: new Date().toISOString(),
-      dicatatDiambilOleh: currentUser().name,
-      statusBahan: materials.length ? 'Stok bahan berkurang saat pengambilan; tidak perlu dikembalikan.' : ''
-    }));
-    window.showToast(hasTools
-      ? 'Pengambilan dicatat. Alat menunggu proses pengembalian.'
-      : 'Pengambilan bahan dicatat dan stok otomatis dikurangi.', 'success');
-    renderVerification();
   }
 
   function initReturns() {
@@ -633,8 +765,7 @@
     });
   }
 
-  function completeReturn(loan, card) {
-    const inventory = getInventory();
+  async function completeReturn(loan, card) {
     const kondisi = {};
     card.querySelectorAll('[data-return-condition]').forEach((select) => {
       kondisi[select.dataset.returnCondition] = select.value;
@@ -643,22 +774,7 @@
       window.showToast('Pilih kondisi untuk setiap alat sebelum menyimpan pengembalian.', 'warning');
       return;
     }
-    loan.items.filter((item) => item.kategori === 'alat').forEach((item) => {
-      const stockItem = inventory.find((entry) => entry.nomor === item.nomor);
-      const condition = kondisi[item.nomor];
-      if (condition === 'Rusak') stockItem.damaged = (stockItem.damaged || 0) + item.jumlah;
-      if (condition === 'Hilang') stockItem.stock = Math.max(0, stockItem.stock - item.jumlah);
-    });
-    saveInventory(inventory);
-    updateLoan(loan.id, (current) => ({
-      ...current,
-      status: 'Selesai',
-      kondisiPengembalian: kondisi,
-      dikembalikanPada: new Date().toISOString(),
-      dicatatKembaliOleh: currentUser().name
-    }));
-    window.showToast('Kondisi alat dicatat dan stok diperbarui.', 'success');
-    renderReturns();
+    await processLoanAction(loan.id, 'return', { conditions: kondisi });
   }
 
   function initHistory() {
@@ -768,8 +884,13 @@
     getCurrentUser: currentUser
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
-    initLogin();
+  document.addEventListener('DOMContentLoaded', async () => {
+    if (document.getElementById('login-form')) {
+      initLogin();
+      return;
+    }
+    await initProtectedPage();
+    if (!backendInventory || !backendLoans) return;
     initDashboard();
     initCatalog();
     initLoanForm();

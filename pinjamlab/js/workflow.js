@@ -14,6 +14,11 @@
   const getInventory = () => readStore(keys.inventory, seedInventory);
   const getLoans = () => readStore(keys.loans, []);
   const getDraft = () => readStore(keys.draft, []);
+  const demoAccounts = {
+    'mahasiswa@pinjamlab.ac.id': { password: 'mahasiswa123', name: 'Raka Pratama', role: 'mahasiswa' },
+    'dosen@pinjamlab.ac.id': { password: 'dosen123', name: 'Dosen Pengampu', role: 'dosen' },
+    'admin@pinjamlab.ac.id': { password: 'admin123', name: 'Admin Laboratorium', role: 'admin' }
+  };
   const saveInventory = (items) => writeStore(keys.inventory, items);
   const saveLoans = (loans) => writeStore(keys.loans, loans);
   const saveDraft = (items) => writeStore(keys.draft, items);
@@ -70,7 +75,7 @@
   }
 
   function roleName(role) {
-    return ({ mahasiswa: 'Mahasiswa', dosen: 'Dosen', laboran: 'Laboran', admin: 'Admin' })[role] || 'Mahasiswa';
+    return ({ mahasiswa: 'Mahasiswa', dosen: 'Dosen', admin: 'Admin' })[role] || 'Mahasiswa';
   }
 
   function makeElement(tag, className, text) {
@@ -92,6 +97,10 @@
   }
 
   function addDraftItem(number) {
+    if (currentUser().role === 'admin') {
+      window.showToast('Admin tidak dapat mengajukan peminjaman alat.', 'warning');
+      return false;
+    }
     const item = getItem(number);
     const stock = availableStock(item);
     if (!item || stock === null) {
@@ -136,15 +145,88 @@
           : `Stok tersedia: ${available} dari ${item.stock} · kondisi ${item.damaged ? `${item.damaged} rusak` : 'baik'}${selected ? ` · dipilih ${selected}` : ''}`;
       }
       if (button) {
-        button.disabled = available === null || available === 0;
+        button.disabled = currentUser().role === 'admin' || available === null || available === 0;
         button.setAttribute('aria-label', button.disabled ? `Stok ${item.nama} tidak diketahui atau habis` : `Tambah ${item.nama}`);
       }
     });
   }
 
+  function initAdminInventoryForm(list) {
+    const formCard = makeElement('div', 'card workflow-card');
+    formCard.append(makeElement('strong', '', 'Tambah barang inventaris'));
+
+    const nameInput = document.createElement('input');
+    nameInput.className = 'workflow-input';
+    nameInput.placeholder = 'Nama barang';
+    nameInput.required = true;
+
+    const specInput = document.createElement('input');
+    specInput.className = 'workflow-input';
+    specInput.placeholder = 'Spesifikasi';
+    specInput.required = true;
+
+    const categorySelect = document.createElement('select');
+    categorySelect.className = 'workflow-select';
+    ['alat', 'bahan'].forEach((category) => {
+      const option = document.createElement('option');
+      option.value = category;
+      option.textContent = category === 'alat' ? 'Alat' : 'Bahan';
+      categorySelect.appendChild(option);
+    });
+
+    const quantityInput = document.createElement('input');
+    quantityInput.className = 'workflow-input';
+    quantityInput.type = 'number';
+    quantityInput.min = '1';
+    quantityInput.step = '1';
+    quantityInput.placeholder = 'Jumlah/stok';
+    quantityInput.required = true;
+
+    const submit = makeButton('Tambah Barang', 'btn-primary', () => {
+      const nama = nameInput.value.trim();
+      const spesifikasi = specInput.value.trim();
+      const quantity = Number.parseInt(quantityInput.value, 10);
+      if (!nama || !spesifikasi || !Number.isInteger(quantity) || quantity < 1) {
+        window.showToast('Lengkapi nama, spesifikasi, dan jumlah barang.', 'warning');
+        return;
+      }
+
+      const inventory = getInventory();
+      const nomor = inventory.reduce((highest, item) => Math.max(highest, Number(item.nomor) || 0), 0) + 1;
+      const newItem = {
+        nomor,
+        nama,
+        spesifikasi,
+        volume: `${quantity} Unit`,
+        kategori: categorySelect.value,
+        stock: quantity,
+        damaged: 0
+      };
+      saveInventory([...inventory, newItem]);
+      window.dataBarangInventaris.push({
+        nomor,
+        nama,
+        spesifikasi,
+        volume: newItem.volume,
+        kategori: categorySelect.value
+      });
+      window.showToast(`${nama} berhasil ditambahkan ke inventaris.`, 'success');
+      window.location.reload();
+    });
+
+    formCard.append(nameInput, specInput, categorySelect, quantityInput, submit);
+    list.parentElement.insertBefore(formCard, list);
+  }
+
   function initCatalog() {
     const list = document.getElementById('katalog-items-list');
     if (!list) return;
+
+    if (currentUser().role === 'admin') {
+      document.querySelectorAll('[data-add-item]').forEach((button) => button.remove());
+      document.getElementById('continue-request')?.remove();
+      initAdminInventoryForm(list);
+    }
 
     const initialCategory = new URLSearchParams(window.location.search).get('category');
     if (initialCategory === 'alat' || initialCategory === 'bahan') {
@@ -164,7 +246,16 @@
 
     const continueButton = document.getElementById('continue-request');
     if (continueButton) {
+      if (currentUser().role === 'admin') {
+        continueButton.setAttribute('aria-disabled', 'true');
+        continueButton.classList.add('is-disabled');
+      }
       continueButton.addEventListener('click', (event) => {
+        if (currentUser().role === 'admin') {
+          event.preventDefault();
+          window.showToast('Admin tidak dapat mengajukan peminjaman alat.', 'warning');
+          return;
+        }
         if (getDraft().length === 0) {
           event.preventDefault();
           window.showToast('Pilih setidaknya satu barang terlebih dahulu.', 'warning');
@@ -181,11 +272,19 @@
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      const email = document.getElementById('email-input').value.trim();
-      const namePart = email.split('@')[0].replace(/[._-]+/g, ' ');
-      const name = namePart.replace(/\b\w/g, (letter) => letter.toUpperCase());
+      const email = document.getElementById('email-input').value.trim().toLowerCase();
+      const password = document.getElementById('password-input').value;
       const role = document.getElementById('role-input').value;
-      writeStore(keys.user, { name, email, role });
+      const account = demoAccounts[email];
+      if (!account || account.password !== password) {
+        window.showToast('Email atau kata sandi tidak sesuai.', 'warning');
+        return;
+      }
+      if (account.role !== role) {
+        window.showToast(`Akun ini berperan sebagai ${roleName(account.role)}.`, 'warning');
+        return;
+      }
+      writeStore(keys.user, { name: account.name, email, role: account.role });
       window.location.href = 'dashboard.html';
     });
   }
@@ -197,7 +296,7 @@
     const user = currentUser();
     const loans = getLoans();
     const ownLoans = loans.filter((loan) => loan.borrower.email === user.email);
-    const staff = user.role === 'laboran' || user.role === 'admin';
+    const staff = user.role === 'dosen' || user.role === 'admin';
     const greeting = document.getElementById('dashboard-greeting');
     const roleLabel = document.getElementById('dashboard-role');
     const dateLabel = document.getElementById('dashboard-date');
@@ -217,11 +316,13 @@
     const links = [
       ['Data Alat', 'katalog.html?category=alat', 'Cari dan lihat stok alat'],
       ['Data Bahan', 'katalog.html?category=bahan', 'Lihat stok bahan praktik'],
-      ['Peminjaman', 'katalog.html', 'Pilih barang dan ajukan peminjaman'],
       ['Riwayat', 'riwayat.html', 'Pantau status dan transaksi']
     ];
-    if (staff) links.splice(3, 0, ['Verifikasi Laboran', 'verifikasi.html', 'Setujui atau tolak pengajuan']);
-    if (staff) links.splice(4, 0, ['Pengembalian', 'pengembalian.html', 'Catat kondisi alat yang kembali']);
+    if (user.role !== 'admin') {
+      links.splice(2, 0, ['Peminjaman', 'katalog.html', 'Pilih barang dan ajukan peminjaman']);
+    }
+    if (staff) links.splice(3, 0, ['Verifikasi Peminjaman', 'verifikasi.html', 'Setujui atau tolak pengajuan']);
+    if (user.role === 'admin') links.splice(4, 0, ['Pengembalian', 'pengembalian.html', 'Catat kondisi alat yang kembali']);
     if (user.role === 'admin') links.push(['Laporan', 'laporan.html', 'Ringkasan stok dan transaksi']);
 
     menu.replaceChildren();
@@ -318,6 +419,10 @@
   function initLoanForm() {
     const form = document.getElementById('form-pengajuan');
     if (!form) return;
+    if (currentUser().role === 'admin') {
+      showMessage(form, 'Admin hanya dapat melihat dan menyetujui pengajuan. Admin tidak dapat mengajukan peminjaman alat.');
+      return;
+    }
     renderDraftItems();
 
     const start = document.getElementById('start-date');
@@ -464,10 +569,10 @@
 
   function requireStaff(container, adminOnly = false) {
     const role = currentUser().role;
-    if (adminOnly ? role !== 'admin' : !['laboran', 'admin'].includes(role)) {
+    if (adminOnly ? role !== 'admin' : !['dosen', 'admin'].includes(role)) {
       showMessage(container, adminOnly
         ? 'Halaman ini hanya dapat diakses Admin.'
-        : 'Halaman ini hanya dapat diakses Laboran atau Admin.');
+        : 'Halaman ini hanya dapat diakses Dosen atau Admin.');
       return false;
     }
     return true;
@@ -591,7 +696,7 @@
 
   function initReturns() {
     const list = document.getElementById('return-list');
-    if (!list || !requireStaff(list)) return;
+    if (!list || !requireStaff(list, true)) return;
     renderReturns();
   }
 
@@ -670,7 +775,7 @@
 
     function render() {
       const user = currentUser();
-      const staff = ['laboran', 'admin'].includes(user.role);
+      const staff = ['dosen', 'admin'].includes(user.role);
       list.hidden = false;
       const loans = getLoans()
         .filter((loan) => staff || loan.borrower.email === user.email)

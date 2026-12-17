@@ -3,7 +3,7 @@ window.dataBarangInventaris = [
   { nomor: 2, nama: 'Sensor Suhu & Kelembaban DHT22', spesifikasi: 'Module version with pull-up resistor, 0-50C range, 20-90% RH, 3-pin interface.', volume: '10 Unit', kategori: 'alat' },
   { nomor: 3, nama: 'PIR Motion Sensor HC-SR501', spesifikasi: 'Passive Infrared Sensor, adjustable delay and sensitivity, repeatable trigger mode.', volume: '10 Unit', kategori: 'alat' },
   { nomor: 4, nama: 'Sensor Jarak Ultrasonic HC-SR04', spesifikasi: '40kHz ultrasonic transmitter/receiver, 2cm - 400cm range, high precision.', volume: '10 Unit', kategori: 'alat' },
-  { nomor: 5, nama: 'Water Flow Sensor G1/2"', spesifikasi: 'Hall-effect flow sensor, 1-30 L/min range, water pressure < 1.75 MPa, 3-pin interface.', volume: '12 Unit', kategori: 'alat' },
+  { nomor: 5, nama: "Water Flow Sensor G1/2\"", spesifikasi: 'Hall-effect flow sensor, 1-30 L/min range, water pressure < 1.75 MPa, 3-pin interface.', volume: '12 Unit', kategori: 'alat' },
   { nomor: 6, nama: 'Sensor Suhu Waterproof DS18B20', spesifikasi: '1-wire digital thermometer probe, stainless steel shell, -55C to +125C range.', volume: '10 Unit', kategori: 'alat' },
   { nomor: 7, nama: 'LED Indicator Set (R, Y, G)', spesifikasi: '3 Colors Pack (Red, Yellow, Green), 5mm diffused LED for traffic light simulator.', volume: '240 Unit', kategori: 'bahan' },
   { nomor: 8, nama: 'Active Buzzer 5V', spesifikasi: '5V Active electromagnetic buzzer, high decibel, breadboard friendly.', volume: '10 Unit', kategori: 'bahan' },
@@ -51,11 +51,46 @@ window.dataBarangInventaris = [
   { nomor: 51, nama: 'DC Stepdown', spesifikasi: 'DC-DC Step Down LM2596 Adjustable 4–40V to 1.3–37V + LED Voltmeter Module', volume: '20 Unit', kategori: 'bahan' }
 ];
 
+try {
+  const inventory = JSON.parse(localStorage.getItem('pinjamlab_inventory') || '[]');
+  inventory.forEach((item) => {
+    if (!window.dataBarangInventaris.some((existing) => existing.nomor === item.nomor)) {
+      window.dataBarangInventaris.push({
+        nomor: item.nomor,
+        nama: item.nama,
+        spesifikasi: item.spesifikasi,
+        volume: item.volume || `${item.stock} Unit`,
+        kategori: item.kategori
+      });
+    }
+  });
+} catch (error) {
+  console.error('Gagal memuat barang inventaris tambahan.', error);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const list = document.getElementById('katalog-items-list');
   if (!list) return;
 
-  window.dataBarangInventaris.forEach((barang) => {
+  const photoMap = {
+    1: 'image1.jpg', 2: 'image2.jpg', 3: 'image3.jpg', 4: 'image4.jpg',
+    5: 'image5.jpg', 6: 'image6.jpg', 7: 'image7.jpg', 8: 'image8.jpg',
+    9: 'image9.jpg', 10: 'image10.jpg', 11: 'image11.jpg', 12: 'image12.jpg',
+    13: 'image13.jpg', 14: 'image14.jpg', 15: 'image15.jpg', 16: 'image16.jpg',
+    17: 'image17.jpg', 18: 'image18.jpg', 19: 'image19.jpg', 20: 'image20.jpg',
+    21: 'image21.jpg', 22: 'image22.jpg', 23: 'image23.jpg', 24: 'image24.jpg',
+    25: 'image25.jpg', 26: 'image26.jpg', 27: 'image27.jpg', 28: 'image27.jpg',
+    29: 'image28.jpg', 30: 'image29.jpg', 31: 'image30.jpg',
+    33: 'image31.jpg', 34: 'image32.jpg', 35: 'image32.jpg', 36: 'image32.jpg',
+    39: 'image33.jpg', 40: 'image34.jpg', 41: 'image35.jpg', 42: 'image36.jpg',
+    43: 'image37.jpg', 44: 'image38.jpg', 45: 'image39.jpg', 46: 'image11.jpg',
+    47: 'image40.jpg', 48: 'image41.jpg', 49: 'image42.jpg', 50: 'image43.jpg',
+    51: 'image44.jpg'
+  };
+
+  window.renderInventoryCatalog = (inventory) => {
+    list.replaceChildren();
+    inventory.forEach((barang) => {
     const card = document.createElement('div');
     card.className = 'card catalog-card';
     card.dataset.category = barang.kategori;
@@ -64,7 +99,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const thumbnail = document.createElement('div');
     thumbnail.className = 'item-thumb inventory-thumb';
     thumbnail.setAttribute('aria-hidden', 'true');
-    thumbnail.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>';
+    const photoFile = photoMap[barang.nomor];
+    if (photoFile) {
+      thumbnail.innerHTML = `<img src="assets/inventory/${photoFile}" alt="${barang.nama}" loading="lazy">`;
+    } else {
+      thumbnail.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>';
+    }
 
     const info = document.createElement('div');
     info.className = 'item-info';
@@ -86,8 +126,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const volume = document.createElement('span');
     volume.className = 'volume';
-    volume.textContent = barang.volume === 'Buah'
-      ? 'Volume: Buah · jumlah tidak dicantumkan'
+    volume.textContent = Number.isInteger(barang.available)
+      ? `Stok tersedia: ${barang.available} dari ${barang.stock} · kondisi ${barang.damaged ? `${barang.damaged} rusak` : 'baik'}`
       : `Volume: ${barang.volume}`;
 
     const addButton = document.createElement('button');
@@ -100,9 +140,11 @@ document.addEventListener('DOMContentLoaded', () => {
     row.append(volume, addButton);
     info.append(meta, name, specification, row);
     card.append(thumbnail, info);
-    list.appendChild(card);
-  });
+      list.appendChild(card);
+    });
 
-  const itemCount = document.getElementById('katalog-item-count');
-  if (itemCount) itemCount.textContent = `${window.dataBarangInventaris.length} barang`;
+    const itemCount = document.getElementById('katalog-item-count');
+    if (itemCount) itemCount.textContent = `${inventory.length} barang`;
+  };
+  window.renderInventoryCatalog(window.dataBarangInventaris);
 });
