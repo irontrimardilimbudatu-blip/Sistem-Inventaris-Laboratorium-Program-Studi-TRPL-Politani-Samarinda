@@ -171,18 +171,14 @@ document.addEventListener('DOMContentLoaded', () => {
         showBottomSheet({
           title: 'Lupa Kata Sandi?',
           contentHtml: `
-            <p style="font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.5;">Masukkan email kampus Anda untuk menerima tautan pemulihan kata sandi akun PinjamLab.</p>
-            <div class="input">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></svg>
-              <input type="email" id="reset-email" value="raka.pratama@mahasiswa.ac.id" placeholder="Email kampus Anda">
-            </div>
+            <p style="font-size:13px;color:var(--muted);margin:0;line-height:1.5;">Pemulihan otomatis belum tersedia. Hubungi Admin Lab dan siapkan username, NIM, atau NIP Anda untuk verifikasi akun.</p>
           `,
           buttons: [
             {
-              text: 'Kirim Tautan Reset',
+              text: 'Mengerti',
               primary: true,
               onClick: () => {
-                showToast('Tautan reset telah dikirim ke email kampus Anda!', 'success');
+                showToast('Gunakan menu Hubungi admin lab untuk bantuan akses.', 'warning');
               }
             }
           ]
@@ -486,23 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
     formPengajuan.addEventListener('submit', (e) => {
       if (window.PinjamlabWorkflow) return;
       e.preventDefault();
-      const agreeBox = document.getElementById('agree-checkbox');
-      if (agreeBox && agreeBox.classList.contains('unchecked')) {
-        showToast('Harap centang persetujuan tanggung jawab barang terlebih dahulu!', 'warning');
-        agreeBox.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-
-      const submitBtn = document.getElementById('submit-pengajuan-btn');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = `<span>Mengirim pengajuan...</span>`;
-      }
-
-      showToast('Pengajuan peminjaman berhasil dikirim!', 'success');
-      setTimeout(() => {
-        window.location.href = 'konfirmasi.html';
-      }, 500);
+      showToast('Pengajuan belum terkirim. Muat ulang aplikasi melalui server PHP dan pastikan API aktif.', 'warning');
     });
 
     // Date change automatic duration calculator

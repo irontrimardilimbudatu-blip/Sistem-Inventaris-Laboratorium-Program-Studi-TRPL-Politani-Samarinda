@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Login — SILA TRPL</title>
+<script>
+if (/\/pinjamlab$/i.test(window.location.pathname)) {
+  window.location.replace(window.location.pathname + '/' + window.location.search + window.location.hash);
+}
+</script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -26,22 +31,14 @@
     <!-- Identitas Aplikasi -->
     <div class="brand-row">
       <div class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2l4 2.3v4.6L12 11.2 8 8.9V4.3L12 2z"/>
-          <path d="M12 6.6V2m0 4.6L8 8.9m4-2.3l4 2.3"/>
-          <path d="M7 10.7l4 2.3v4.6l-4 2.3-4-2.3v-4.6l4-2.3z"/>
-          <path d="M7 15.3v-4.6m0 4.6l-4 2.3m4-2.3l4 2.3"/>
-          <path d="M17 10.7l4 2.3v4.6l-4 2.3-4-2.3v-4.6l4-2.3z"/>
-          <path d="M17 15.3v-4.6m0 4.6l-4 2.3m4-2.3l4 2.3"/>
-        </svg>
+        <img src="assets/sila-trpl-logo.png" alt="Logo SILA TRPL">
       </div>
       <span class="brand-name">SILA TRPL</span>
-      <span class="scope"><img src="assets/sila-trpl-logo.png" alt="Logo SILA TRPL"></span>
+      <img class="institution-logo" src="assets/logo-politani.png" alt="Politeknik Pertanian Negeri Samarinda">
     </div>
 
     <!-- Sampul Bengkel (Hero) -->
     <div class="hero">
-      <div class="hero-overlay"></div>
       <span class="eyebrow">RUANG UNTUK BERKARYA</span>
       <h2>Alat siap. Ide jalan.</h2>
       <p class="sub">Pinjam kebutuhan praktik, tanpa ribet.</p>
@@ -56,10 +53,10 @@
     <!-- Form Masuk -->
     <form id="login-form" style="display:flex;flex-direction:column;gap:14px;width:100%;">
       <div class="field">
-        <label for="email-input">Email kampus</label>
+        <label for="email-input">Username / NIM / NIP</label>
         <div class="input">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></svg>
-          <input type="email" id="email-input" required value="mahasiswa@pinjamlab.ac.id" placeholder="nama@pinjamlab.ac.id">
+          <input type="text" id="email-input" required autocomplete="username" placeholder="Masukkan username kampus">
         </div>
       </div>
 
@@ -68,6 +65,7 @@
         <select id="role-input" class="workflow-select">
           <option value="mahasiswa">Mahasiswa</option>
           <option value="dosen">Dosen</option>
+          <option value="laboran">Laboran</option>
           <option value="admin">Admin</option>
         </select>
       </div>
@@ -76,7 +74,7 @@
         <label for="password-input">Kata sandi</label>
         <div class="input">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.5"/></svg>
-          <input type="password" id="password-input" required value="mahasiswa123" placeholder="Masukkan kata sandi">
+          <input type="password" id="password-input" required autocomplete="current-password" placeholder="Masukkan kata sandi">
           <button type="button" class="eye" data-toggle-password aria-label="Lihat kata sandi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 8 10 8a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg>
           </button>
@@ -113,6 +111,7 @@
   <div class="home-indicator"><span></span></div>
 </div>
 
+<script src="js/api.js"></script>
 <script src="js/data-barang.js"></script>
 <script src="script.js"></script>
 <script src="js/workflow.js"></script>

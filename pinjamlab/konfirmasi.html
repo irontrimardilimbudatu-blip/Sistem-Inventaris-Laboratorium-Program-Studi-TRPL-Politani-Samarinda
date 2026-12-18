@@ -65,14 +65,15 @@
           <span class="date" id="confirm-request-date">-</span>
         </div>
         <div class="letter-rule"></div>
-        <div class="letter-title">SURAT PENGAJUAN PEMINJAMAN <span id="confirm-request-id"></span></div>
+        <div class="letter-title"><span id="confirm-letter-title">SURAT PENGAJUAN PEMINJAMAN</span> <span id="confirm-request-id"></span></div>
 
         <!-- Detail Table -->
         <div style="display:flex;flex-direction:column;gap:4px;width:100%;">
           <div class="letter-row"><span class="k">Peminjam</span><span class="v" id="confirm-borrower">-</span></div>
-          <div class="letter-row"><span class="k">Email</span><span class="v" id="confirm-email">-</span></div>
+          <div class="letter-row"><span class="k">Username</span><span class="v" id="confirm-email">-</span></div>
           <div class="letter-row"><span class="k">Tanggal pinjam</span><span class="v" id="confirm-period">-</span></div>
           <div class="letter-row"><span class="k">Tanggal kembali</span><span class="v" id="confirm-return-date">-</span></div>
+          <div class="letter-row"><span class="k">Status persetujuan</span><span class="v" id="confirm-letter-status">-</span></div>
           <div class="letter-row"><span class="k">Pengambilan</span><span class="v">Laboratorium Teknik</span></div>
         </div>
 
@@ -97,14 +98,15 @@
             <span class="name" id="confirm-signature-name">Peminjam</span>
           </div>
           <div class="sign-col">
-            <span class="who">Diverifikasi Laboran</span>
+            <span class="who" id="confirm-verifier-title">Verifikasi Laboran</span>
             <div class="sign-space"></div>
             <hr class="divider">
-            <span class="name">Nama &amp; tanda tangan</span>
+            <span class="name" id="confirm-verifier-name">Menunggu persetujuan</span>
+            <span class="name" id="confirm-verifier-date"></span>
           </div>
         </div>
 
-        <p class="letter-footnote">Pengambilan hanya dapat dilakukan setelah disetujui Laboran.</p>
+        <p class="letter-footnote" id="confirm-letter-footnote">Pengambilan hanya dapat dilakukan setelah disetujui Laboran.</p>
       </div>
     </div>
 
@@ -119,7 +121,7 @@
   <!-- Aksi Dokumen (Bottom Bar) -->
   <div class="bottom-bar">
     <button type="button" class="btn btn-primary" id="print-pdf-btn">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg> Unduh / Cetak PDF
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/>      </svg> <span id="print-pdf-label">Unduh / Cetak PDF</span>
     </button>
   </div>
 
@@ -127,6 +129,7 @@
   <div class="home-indicator"><span></span></div>
 </div>
 
+<script src="js/api.js"></script>
 <script src="js/data-barang.js"></script>
 <script src="script.js"></script>
 <script src="js/workflow.js"></script>

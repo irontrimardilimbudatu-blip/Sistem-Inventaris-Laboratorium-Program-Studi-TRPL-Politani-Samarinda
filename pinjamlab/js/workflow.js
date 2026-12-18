@@ -1,26 +1,10 @@
 (() => {
   const keys = {
-    inventory: 'pinjamlab_inventory',
-    loans: 'pinjamlab_loans',
-    draft: 'pinjamlab_draft',
-    user: 'pinjamlab_user',
-    lastLoan: 'pinjamlab_last_loan'
+    draft: 'pinjamlab_draft_v2'
   };
-  const seedInventory = window.dataBarangInventaris.map((item) => ({
-    ...item,
-    stock: Number.parseInt(item.volume, 10) || null,
-    damaged: 0
-  }));
-  const getInventory = () => readStore(keys.inventory, seedInventory);
-  const getLoans = () => readStore(keys.loans, []);
+  const getInventory = () => window.PinjamlabState?.inventory || [];
+  const getLoans = () => window.PinjamlabState?.loans || [];
   const getDraft = () => readStore(keys.draft, []);
-  const demoAccounts = {
-    'mahasiswa@pinjamlab.ac.id': { password: 'mahasiswa123', name: 'Raka Pratama', role: 'mahasiswa' },
-    'dosen@pinjamlab.ac.id': { password: 'dosen123', name: 'Dosen Pengampu', role: 'dosen' },
-    'admin@pinjamlab.ac.id': { password: 'admin123', name: 'Admin Laboratorium', role: 'admin' }
-  };
-  const saveInventory = (items) => writeStore(keys.inventory, items);
-  const saveLoans = (loans) => writeStore(keys.loans, loans);
   const saveDraft = (items) => writeStore(keys.draft, items);
 
   function readStore(key, initialValue) {
@@ -37,31 +21,15 @@
   }
 
   function currentUser() {
-    const stored = localStorage.getItem(keys.user);
-    return stored
-      ? JSON.parse(stored)
-      : { name: 'Raka', email: 'raka.pratama@mahasiswa.ac.id', role: 'mahasiswa' };
+    return window.PinjamlabState?.user || null;
   }
 
   function getItem(number) {
     return getInventory().find((item) => item.nomor === Number(number));
   }
 
-  function reservedQuantity(number, category, excludedLoanId) {
-    return getLoans().reduce((total, loan) => {
-      if (loan.id === excludedLoanId) return total;
-      const reservedStatus = loan.status === 'Disetujui'
-        || (category === 'alat' && loan.status === 'Dipinjam');
-      if (!reservedStatus) return total;
-      return total + loan.items.reduce((quantity, item) => (
-        item.nomor === Number(number) ? quantity + item.jumlah : quantity
-      ), 0);
-    }, 0);
-  }
-
-  function availableStock(item, excludedLoanId) {
-    if (!item || item.stock === null) return null;
-    return Math.max(0, item.stock - (item.damaged || 0) - reservedQuantity(item.nomor, item.kategori, excludedLoanId));
+  function availableStock(item) {
+    return item ? item.available : null;
   }
 
   function statusKey(status) {
@@ -75,7 +43,20 @@
   }
 
   function roleName(role) {
-    return ({ mahasiswa: 'Mahasiswa', dosen: 'Dosen', admin: 'Admin' })[role] || 'Mahasiswa';
+    return ({ mahasiswa: 'Mahasiswa', dosen: 'Dosen', laboran: 'Laboran', admin: 'Admin' })[role] || 'Mahasiswa';
+  }
+
+  async function performAction(action, payload) {
+    try {
+      await window.PinjamlabApi.post(action, payload);
+      const state = await window.PinjamlabApi.refresh();
+      window.dataBarangInventaris = state.inventory;
+      window.PinjamlabData?.renderCatalog();
+      return true;
+    } catch (error) {
+      window.showToast(error.message, 'warning');
+      return false;
+    }
   }
 
   function makeElement(tag, className, text) {
@@ -140,9 +121,13 @@
       const button = card.querySelector('[data-add-item]');
       const selected = draft.find((entry) => entry.nomor === item.nomor)?.jumlah || 0;
       if (label) {
+        const conditions = [
+          item.damaged ? `${item.damaged} rusak` : '',
+          item.lost ? `${item.lost} hilang` : ''
+        ].filter(Boolean);
         label.textContent = available === null
           ? 'Jumlah belum dicantumkan'
-          : `Stok tersedia: ${available} dari ${item.stock} · kondisi ${item.damaged ? `${item.damaged} rusak` : 'baik'}${selected ? ` · dipilih ${selected}` : ''}`;
+          : `Stok tersedia: ${available} dari ${item.stock} · kondisi ${conditions.join(', ') || 'baik'}${selected ? ` · dipilih ${selected}` : ''}`;
       }
       if (button) {
         button.disabled = currentUser().role === 'admin' || available === null || available === 0;
@@ -174,6 +159,16 @@
       categorySelect.appendChild(option);
     });
 
+    const categoryDetailSelect = document.createElement('select');
+    categoryDetailSelect.className = 'workflow-select';
+    categoryDetailSelect.required = true;
+    (window.PinjamlabState?.categories || []).forEach((category) => {
+      const option = document.createElement('option');
+      option.value = String(category.id);
+      option.textContent = category.name;
+      categoryDetailSelect.appendChild(option);
+    });
+
     const quantityInput = document.createElement('input');
     quantityInput.className = 'workflow-input';
     quantityInput.type = 'number';
@@ -182,39 +177,29 @@
     quantityInput.placeholder = 'Jumlah/stok';
     quantityInput.required = true;
 
-    const submit = makeButton('Tambah Barang', 'btn-primary', () => {
+    const submit = makeButton('Tambah Barang', 'btn-primary', async () => {
       const nama = nameInput.value.trim();
       const spesifikasi = specInput.value.trim();
       const quantity = Number.parseInt(quantityInput.value, 10);
-      if (!nama || !spesifikasi || !Number.isInteger(quantity) || quantity < 1) {
-        window.showToast('Lengkapi nama, spesifikasi, dan jumlah barang.', 'warning');
+      if (!nama || !spesifikasi || !categoryDetailSelect.value || !Number.isInteger(quantity) || quantity < 1) {
+        window.showToast('Lengkapi nama, spesifikasi, kategori, dan jumlah barang.', 'warning');
         return;
       }
 
-      const inventory = getInventory();
-      const nomor = inventory.reduce((highest, item) => Math.max(highest, Number(item.nomor) || 0), 0) + 1;
-      const newItem = {
-        nomor,
+      const saved = await performAction('add-item', {
         nama,
         spesifikasi,
-        volume: `${quantity} Unit`,
-        kategori: categorySelect.value,
-        stock: quantity,
-        damaged: 0
-      };
-      saveInventory([...inventory, newItem]);
-      window.dataBarangInventaris.push({
-        nomor,
-        nama,
-        spesifikasi,
-        volume: newItem.volume,
-        kategori: categorySelect.value
+        jenis: categorySelect.value,
+        kategoriId: Number(categoryDetailSelect.value),
+        jumlah: quantity
       });
-      window.showToast(`${nama} berhasil ditambahkan ke inventaris.`, 'success');
-      window.location.reload();
+      if (saved) {
+        window.showToast(`${nama} berhasil ditambahkan ke inventaris.`, 'success');
+        window.location.reload();
+      }
     });
 
-    formCard.append(nameInput, specInput, categorySelect, quantityInput, submit);
+    formCard.append(nameInput, specInput, categorySelect, categoryDetailSelect, quantityInput, submit);
     list.parentElement.insertBefore(formCard, list);
   }
 
@@ -226,6 +211,9 @@
       document.querySelectorAll('[data-add-item]').forEach((button) => button.remove());
       document.getElementById('continue-request')?.remove();
       initAdminInventoryForm(list);
+    } else if (!['mahasiswa', 'dosen'].includes(currentUser().role)) {
+      document.querySelectorAll('[data-add-item]').forEach((button) => button.remove());
+      document.getElementById('continue-request')?.remove();
     }
 
     const initialCategory = new URLSearchParams(window.location.search).get('category');
@@ -270,22 +258,21 @@
     const form = document.getElementById('login-form');
     if (!form) return;
 
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const email = document.getElementById('email-input').value.trim().toLowerCase();
+      const username = document.getElementById('email-input').value.trim();
       const password = document.getElementById('password-input').value;
       const role = document.getElementById('role-input').value;
-      const account = demoAccounts[email];
-      if (!account || account.password !== password) {
-        window.showToast('Email atau kata sandi tidak sesuai.', 'warning');
-        return;
+      const submit = form.querySelector('[type="submit"]');
+      if (submit) submit.disabled = true;
+      try {
+        await window.PinjamlabApi.post('login', { username, password, role });
+        await window.PinjamlabApi.refresh();
+        window.location.href = 'dashboard.html';
+      } catch (error) {
+        window.showToast(error.message, 'warning');
+        if (submit) submit.disabled = false;
       }
-      if (account.role !== role) {
-        window.showToast(`Akun ini berperan sebagai ${roleName(account.role)}.`, 'warning');
-        return;
-      }
-      writeStore(keys.user, { name: account.name, email, role: account.role });
-      window.location.href = 'dashboard.html';
     });
   }
 
@@ -295,8 +282,8 @@
 
     const user = currentUser();
     const loans = getLoans();
-    const ownLoans = loans.filter((loan) => loan.borrower.email === user.email);
-    const staff = user.role === 'dosen' || user.role === 'admin';
+    const ownLoans = loans.filter((loan) => loan.borrower.username === user.username);
+    const staff = ['laboran', 'admin'].includes(user.role);
     const greeting = document.getElementById('dashboard-greeting');
     const roleLabel = document.getElementById('dashboard-role');
     const dateLabel = document.getElementById('dashboard-date');
@@ -318,11 +305,11 @@
       ['Data Bahan', 'katalog.html?category=bahan', 'Lihat stok bahan praktik'],
       ['Riwayat', 'riwayat.html', 'Pantau status dan transaksi']
     ];
-    if (user.role !== 'admin') {
+    if (['mahasiswa', 'dosen'].includes(user.role)) {
       links.splice(2, 0, ['Peminjaman', 'katalog.html', 'Pilih barang dan ajukan peminjaman']);
     }
     if (staff) links.splice(3, 0, ['Verifikasi Peminjaman', 'verifikasi.html', 'Setujui atau tolak pengajuan']);
-    if (user.role === 'admin') links.splice(4, 0, ['Pengembalian', 'pengembalian.html', 'Catat kondisi alat yang kembali']);
+    if (['laboran', 'admin'].includes(user.role)) links.splice(4, 0, ['Pengembalian', 'pengembalian.html', 'Catat kondisi alat yang kembali']);
     if (user.role === 'admin') links.push(['Laporan', 'laporan.html', 'Ringkasan stok dan transaksi']);
 
     menu.replaceChildren();
@@ -354,9 +341,8 @@
     }
 
     const logout = document.getElementById('logout-btn');
-    logout?.addEventListener('click', () => {
-      localStorage.removeItem(keys.user);
-      window.location.href = 'index.html';
+    logout?.addEventListener('click', async () => {
+      if (await performAction('logout', {})) window.location.href = 'index.html';
     });
     const notifications = document.getElementById('notif-btn');
     notifications?.addEventListener('click', () => {
@@ -419,8 +405,8 @@
   function initLoanForm() {
     const form = document.getElementById('form-pengajuan');
     if (!form) return;
-    if (currentUser().role === 'admin') {
-      showMessage(form, 'Admin hanya dapat melihat dan menyetujui pengajuan. Admin tidak dapat mengajukan peminjaman alat.');
+    if (!['mahasiswa', 'dosen'].includes(currentUser().role)) {
+      showMessage(form, 'Hanya Mahasiswa atau Dosen yang dapat mengajukan peminjaman.');
       return;
     }
     renderDraftItems();
@@ -448,7 +434,7 @@
 
     const submit = document.getElementById('submit-pengajuan-btn');
     if (submit) submit.disabled = getDraft().length === 0;
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const user = currentUser();
       if (user.role !== 'mahasiswa' && user.role !== 'dosen') {
@@ -469,46 +455,42 @@
         window.showToast('Periksa tanggal peminjaman. Durasi harus 1 sampai 7 hari.', 'warning');
         return;
       }
-      const items = draft.map((entry) => {
-        const item = getItem(entry.nomor);
-        const unit = item.volume.replace(/^\d+\s*/, '');
-        return { nomor: item.nomor, nama: item.nama, kategori: item.kategori, jumlah: entry.jumlah, unit };
-      });
-      const unavailable = items.find((entry) => {
-        const item = getItem(entry.nomor);
-        const available = availableStock(item);
+      const unavailable = draft.find((entry) => {
+        const available = availableStock(getItem(entry.nomor));
         return available === null || entry.jumlah > available;
       });
       if (unavailable) {
-        window.showToast(`Stok ${unavailable.nama} tidak cukup atau belum dicatat.`, 'warning');
+        window.showToast(`Stok ${getItem(unavailable.nomor)?.nama || 'barang'} tidak cukup atau belum dicatat.`, 'warning');
         return;
       }
 
-      const loan = {
-        id: `PJM-${Date.now().toString().slice(-9)}`,
-        borrower: { name: user.name, email: user.email, role: user.role },
-        items,
-        tanggalPinjam: start.value,
-        tanggalKembali: end.value,
-        keperluan: document.getElementById('keperluan-text').value.trim(),
-        status: 'Menunggu',
-        dibuatPada: new Date().toISOString()
-      };
-      if (!loan.keperluan) {
+      const keperluan = document.getElementById('keperluan-text').value.trim();
+      if (!keperluan) {
         window.showToast('Keperluan peminjaman wajib diisi.', 'warning');
         return;
       }
-      saveLoans([...getLoans(), loan]);
-      saveDraft([]);
-      writeStore(keys.lastLoan, loan.id);
-      window.location.href = `konfirmasi.html?loan=${encodeURIComponent(loan.id)}`;
+      const submit = document.getElementById('submit-pengajuan-btn');
+      if (submit) submit.disabled = true;
+      try {
+        const result = await window.PinjamlabApi.post('create-loan', {
+          items: draft,
+          tanggalPinjam: start.value,
+          tanggalKembali: end.value,
+          keperluan
+        });
+        saveDraft([]);
+        window.location.href = `konfirmasi.html?loan=${encodeURIComponent(result.loan.id)}`;
+      } catch (error) {
+        window.showToast(error.message, 'warning');
+        if (submit) submit.disabled = false;
+      }
     });
   }
 
   function initConfirmation() {
     const container = document.getElementById('confirmation-content');
     if (!container) return;
-    const loanId = new URLSearchParams(window.location.search).get('loan') || localStorage.getItem(keys.lastLoan);
+    const loanId = new URLSearchParams(window.location.search).get('loan');
     const loan = getLoans().find((entry) => entry.id === loanId);
     if (!loan) {
       const status = document.getElementById('confirm-status');
@@ -521,10 +503,30 @@
     const status = document.getElementById('confirm-status');
     status.textContent = loan.status;
     status.className = `badge badge-${statusKey(loan.status)}`;
+    const approved = loan.status !== 'Ditolak' && Boolean(loan.disetujuiOleh);
+    document.getElementById('confirm-letter-title').textContent = approved
+      ? 'SURAT PERSETUJUAN PEMINJAMAN'
+      : loan.status === 'Ditolak' ? 'PENGAJUAN PEMINJAMAN (DITOLAK)' : 'SURAT PENGAJUAN PEMINJAMAN';
+    document.getElementById('confirm-letter-status').textContent = loan.status;
+    document.getElementById('confirm-verifier-title').textContent = approved
+      ? `Disetujui oleh ${roleName(loan.disetujuiOlehRole || 'laboran')}`
+      : 'Verifikasi Laboran';
+    document.getElementById('confirm-verifier-name').textContent = approved
+      ? loan.disetujuiOleh
+      : loan.status === 'Ditolak' ? 'Pengajuan tidak disetujui' : 'Menunggu persetujuan';
+    document.getElementById('confirm-verifier-date').textContent = approved
+      ? formatDate(String(loan.disetujuiPada || '').slice(0, 10))
+      : '';
+    document.getElementById('confirm-letter-footnote').textContent = approved
+      ? 'Persetujuan telah dicatat dalam sistem. Tanda tangan basah dicantumkan pada lembar cetak.'
+      : loan.status === 'Ditolak'
+        ? `Pengajuan ditolak: ${loan.alasanPenolakan || 'tidak ada alasan tercatat'}.`
+        : 'Pengambilan hanya dapat dilakukan setelah disetujui Laboran.';
+    document.getElementById('print-pdf-label').textContent = approved ? 'Cetak Surat Persetujuan' : 'Unduh / Cetak PDF';
     document.getElementById('confirm-request-id').textContent = loan.id;
-    document.getElementById('confirm-request-date').textContent = formatDate(loan.tanggalPinjam);
+    document.getElementById('confirm-request-date').textContent = formatDate(String(loan.dibuatPada || loan.tanggalPinjam).slice(0, 10));
     document.getElementById('confirm-borrower').textContent = loan.borrower.name;
-    document.getElementById('confirm-email').textContent = loan.borrower.email;
+    document.getElementById('confirm-email').textContent = loan.borrower.username;
     document.getElementById('confirm-purpose').textContent = loan.keperluan;
     document.getElementById('confirm-period').textContent = formatDate(loan.tanggalPinjam);
     document.getElementById('confirm-return-date').textContent = formatDate(loan.tanggalKembali);
@@ -559,7 +561,7 @@
     const summary = makeElement('div', 'workflow-summary');
     summary.append(
       makeElement('strong', '', loan.borrower.name),
-      makeElement('span', '', `${roleName(loan.borrower.role)} · ${loan.borrower.email}`),
+      makeElement('span', '', `${roleName(loan.borrower.role)} · ${loan.borrower.username}`),
       makeElement('span', '', loan.items.map((item) => `${item.nama} ×${item.jumlah}`).join(' · ')),
       makeElement('span', '', `${formatDate(loan.tanggalPinjam)} – ${formatDate(loan.tanggalKembali)}`),
       makeElement('span', '', `Keperluan: ${loan.keperluan}`)
@@ -567,12 +569,10 @@
     return summary;
   }
 
-  function requireStaff(container, adminOnly = false) {
-    const role = currentUser().role;
-    if (adminOnly ? role !== 'admin' : !['dosen', 'admin'].includes(role)) {
-      showMessage(container, adminOnly
-        ? 'Halaman ini hanya dapat diakses Admin.'
-        : 'Halaman ini hanya dapat diakses Dosen atau Admin.');
+  function requireStaff(container, allowedRoles = ['laboran', 'admin']) {
+    const role = currentUser()?.role;
+    if (!allowedRoles.includes(role)) {
+      showMessage(container, 'Halaman ini hanya dapat diakses petugas yang berwenang.');
       return false;
     }
     return true;
@@ -602,7 +602,7 @@
         const stockCheck = loan.items.map((entry) => {
           const item = getItem(entry.nomor);
           const available = availableStock(item);
-          return `${item.nama}: ${available === null ? 'jumlah tidak diketahui' : `${available} tersedia`}`;
+          return `${item?.nama || entry.nama}: ${available === null ? 'jumlah tidak diketahui' : `${available} tersedia`}`;
         }).join(' · ');
         card.append(makeElement('p', 'workflow-note', `Pemeriksaan stok: ${stockCheck}`));
         const reason = document.createElement('textarea');
@@ -611,7 +611,7 @@
         reason.setAttribute('aria-label', `Alasan penolakan ${loan.id}`);
         const actions = makeElement('div', 'workflow-actions');
         actions.append(
-          makeButton('Setujui', 'btn-primary', () => {
+          makeButton('Setujui', 'btn-primary', async () => {
             const insufficient = loan.items.find((entry) => {
               const available = availableStock(getItem(entry.nomor));
               return available === null || entry.jumlah > available;
@@ -620,93 +620,59 @@
               window.showToast(`Stok ${insufficient.nama} tidak cukup untuk disetujui.`, 'warning');
               return;
             }
-            updateLoan(loan.id, (current) => ({
-              ...current,
-              status: 'Disetujui',
-              disetujuiOleh: currentUser().name,
-              disetujuiPada: new Date().toISOString()
-            }));
-            window.showToast('Pengajuan disetujui.', 'success');
-            renderVerification();
+            if (await performAction('review-loan', { id: loan.id, decision: 'approve' })) {
+              window.showToast('Pengajuan disetujui.', 'success');
+              renderVerification();
+            }
           }),
-          makeButton('Tolak', 'btn-outline', () => {
+          makeButton('Tolak', 'btn-outline', async () => {
             const reasonText = reason.value.trim();
             if (!reasonText) {
               window.showToast('Tuliskan alasan penolakan terlebih dahulu.', 'warning');
               reason.focus();
               return;
             }
-            updateLoan(loan.id, (current) => ({
-              ...current,
-              status: 'Ditolak',
-              alasanPenolakan: reasonText,
-              ditolakOleh: currentUser().name,
-              ditolakPada: new Date().toISOString()
-            }));
-            window.showToast('Pengajuan ditolak dan alasannya dicatat.', 'success');
-            renderVerification();
+            if (await performAction('review-loan', {
+              id: loan.id,
+              decision: 'reject',
+              reason: reasonText
+            })) {
+              window.showToast('Pengajuan ditolak dan alasannya dicatat.', 'success');
+              renderVerification();
+            }
           })
         );
         card.append(reason, actions);
       } else {
         card.append(
           makeElement('p', 'workflow-note', `Disetujui oleh ${loan.disetujuiOleh || 'Laboran'}. Catat pengambilan barang saat diserahkan.`),
-          makeButton('Catat Pengambilan', 'btn-primary', () => recordPickup(loan.id))
+          makeButton('Catat Pengambilan', 'btn-primary', async () => {
+            if (await performAction('pickup', { id: loan.id })) {
+              window.showToast('Pengambilan barang berhasil dicatat.', 'success');
+              renderVerification();
+            }
+          })
         );
       }
       list.appendChild(card);
     });
   }
 
-  function updateLoan(id, updater) {
-    saveLoans(getLoans().map((loan) => loan.id === id ? updater(loan) : loan));
-  }
-
-  function recordPickup(id) {
-    const loan = getLoans().find((entry) => entry.id === id);
-    if (!loan || loan.status !== 'Disetujui') return;
-    const inventory = getInventory();
-    const materials = loan.items.filter((item) => item.kategori === 'bahan');
-    const unavailable = loan.items.find((entry) => {
-      const item = inventory.find((stockItem) => stockItem.nomor === entry.nomor);
-      return !item || item.stock === null || availableStock(item, loan.id) < entry.jumlah;
-    });
-    if (unavailable) {
-      window.showToast(`Stok ${unavailable.nama} tidak cukup saat pengambilan.`, 'warning');
-      return;
-    }
-    materials.forEach((entry) => {
-      const item = inventory.find((stockItem) => stockItem.nomor === entry.nomor);
-      item.stock -= entry.jumlah;
-    });
-    saveInventory(inventory);
-    const hasTools = loan.items.some((item) => item.kategori === 'alat');
-    updateLoan(id, (current) => ({
-      ...current,
-      status: hasTools ? 'Dipinjam' : 'Selesai',
-      diambilPada: new Date().toISOString(),
-      dicatatDiambilOleh: currentUser().name,
-      statusBahan: materials.length ? 'Stok bahan berkurang saat pengambilan; tidak perlu dikembalikan.' : ''
-    }));
-    window.showToast(hasTools
-      ? 'Pengambilan dicatat. Alat menunggu proses pengembalian.'
-      : 'Pengambilan bahan dicatat dan stok otomatis dikurangi.', 'success');
-    renderVerification();
-  }
-
   function initReturns() {
     const list = document.getElementById('return-list');
-    if (!list || !requireStaff(list, true)) return;
+    if (!list || !requireStaff(list, ['laboran', 'admin'])) return;
     renderReturns();
   }
 
   function renderReturns() {
     const list = document.getElementById('return-list');
     if (!list) return;
-    const loans = getLoans().filter((loan) => loan.status === 'Dipinjam');
+    const loans = getLoans().filter((loan) => (
+      loan.status === 'Dipinjam' && loan.permintaanPengembalian?.status === 'Menunggu'
+    ));
     document.getElementById('return-count').textContent = `${loans.length} pengembalian`;
     if (loans.length === 0) {
-      showMessage(list, 'Belum ada alat yang menunggu pengembalian.');
+      showMessage(list, 'Belum ada permintaan pengembalian yang menunggu verifikasi.');
       return;
     }
     list.replaceChildren();
@@ -733,37 +699,51 @@
         row.appendChild(select);
         card.appendChild(row);
       });
-      card.append(makeButton('Simpan Pengembalian', 'btn-primary', () => completeReturn(loan, card)));
+      const reason = document.createElement('textarea');
+      reason.className = 'workflow-input';
+      reason.dataset.returnRejectionReason = '';
+      reason.placeholder = 'Alasan penolakan (wajib diisi jika ditolak)';
+      reason.setAttribute('aria-label', `Alasan penolakan pengembalian ${loan.id}`);
+      const actions = makeElement('div', 'workflow-actions');
+      actions.append(
+        makeButton('Setujui Pengembalian', 'btn-primary', () => completeReturn(loan, card, 'approve')),
+        makeButton('Tolak Pengembalian', 'btn-outline', () => completeReturn(loan, card, 'reject'))
+      );
+      card.append(reason, actions);
       list.appendChild(card);
     });
   }
 
-  function completeReturn(loan, card) {
-    const inventory = getInventory();
-    const kondisi = {};
-    card.querySelectorAll('[data-return-condition]').forEach((select) => {
-      kondisi[select.dataset.returnCondition] = select.value;
-    });
-    if (loan.items.some((item) => item.kategori === 'alat' && !kondisi[item.nomor])) {
-      window.showToast('Pilih kondisi untuk setiap alat sebelum menyimpan pengembalian.', 'warning');
-      return;
+  async function completeReturn(loan, card, decision) {
+    const payload = { id: loan.id, decision };
+    if (decision === 'reject') {
+      payload.reason = card.querySelector('[data-return-rejection-reason]').value.trim();
+      if (!payload.reason) {
+        window.showToast('Tuliskan alasan penolakan pengembalian terlebih dahulu.', 'warning');
+        card.querySelector('[data-return-rejection-reason]').focus();
+        return;
+      }
+    } else {
+      payload.items = [];
+      card.querySelectorAll('[data-return-condition]').forEach((select) => {
+        payload.items.push({
+          nomor: Number(select.dataset.returnCondition),
+          kondisi: select.value
+        });
+      });
+      if (payload.items.some((item) => !item.kondisi)) {
+        window.showToast('Pilih kondisi untuk setiap alat sebelum menyetujui pengembalian.', 'warning');
+        return;
+      }
     }
-    loan.items.filter((item) => item.kategori === 'alat').forEach((item) => {
-      const stockItem = inventory.find((entry) => entry.nomor === item.nomor);
-      const condition = kondisi[item.nomor];
-      if (condition === 'Rusak') stockItem.damaged = (stockItem.damaged || 0) + item.jumlah;
-      if (condition === 'Hilang') stockItem.stock = Math.max(0, stockItem.stock - item.jumlah);
-    });
-    saveInventory(inventory);
-    updateLoan(loan.id, (current) => ({
-      ...current,
-      status: 'Selesai',
-      kondisiPengembalian: kondisi,
-      dikembalikanPada: new Date().toISOString(),
-      dicatatKembaliOleh: currentUser().name
-    }));
-    window.showToast('Kondisi alat dicatat dan stok diperbarui.', 'success');
-    renderReturns();
+
+    if (await performAction('return', payload)) {
+      window.showToast(
+        decision === 'approve' ? 'Pengembalian disetujui, kondisi dan stok diperbarui.' : 'Pengembalian ditolak dan alasannya dicatat.',
+        'success'
+      );
+      renderReturns();
+    }
   }
 
   function initHistory() {
@@ -775,10 +755,10 @@
 
     function render() {
       const user = currentUser();
-      const staff = ['dosen', 'admin'].includes(user.role);
+      const staff = ['laboran', 'admin'].includes(user.role);
       list.hidden = false;
       const loans = getLoans()
-        .filter((loan) => staff || loan.borrower.email === user.email)
+        .filter((loan) => staff || loan.borrower.username === user.username)
         .filter((loan) => activeStatus === 'semua' || statusKey(loan.status) === activeStatus)
         .sort((a, b) => b.dibuatPada.localeCompare(a.dibuatPada));
       list.replaceChildren();
@@ -790,10 +770,38 @@
           card.append(cardHeader(loan), loanSummary(loan));
           if (loan.alasanPenolakan) card.append(makeElement('p', 'workflow-note', `Alasan penolakan: ${loan.alasanPenolakan}`));
           if (loan.kondisiPengembalian) {
-            const results = Object.entries(loan.kondisiPengembalian).map(([number, condition]) => `${getItem(number).nama}: ${condition}`).join(' · ');
+            const results = Object.entries(loan.kondisiPengembalian).map(([number, condition]) => `${getItem(number)?.nama || `Barang #${number}`}: ${condition}`).join(' · ');
             card.append(makeElement('p', 'workflow-note', `Kondisi pengembalian: ${results}`));
           }
+          const returnRequest = loan.permintaanPengembalian;
+          if (returnRequest?.status === 'Menunggu') {
+            card.append(makeElement('p', 'workflow-note', 'Permintaan pengembalian sedang menunggu verifikasi Laboran.'));
+          } else if (returnRequest?.status === 'Ditolak') {
+            card.append(makeElement('p', 'workflow-note', `Pengembalian ditolak: ${returnRequest.alasanPenolakan || 'hubungi Laboran untuk informasi lebih lanjut.'}`));
+          }
           if (loan.statusBahan) card.append(makeElement('p', 'workflow-note', loan.statusBahan));
+          const actions = makeElement('div', 'workflow-actions');
+          if (
+            loan.status === 'Dipinjam'
+            && ['mahasiswa', 'dosen'].includes(user.role)
+            && loan.borrower.username === user.username
+            && returnRequest?.status !== 'Menunggu'
+          ) {
+            actions.append(makeButton(
+              returnRequest?.status === 'Ditolak' ? 'Ajukan Ulang Pengembalian' : 'Ajukan Pengembalian',
+              'btn-primary',
+              async () => {
+                if (await performAction('request-return', { id: loan.id })) {
+                  window.showToast('Permintaan pengembalian dikirim ke Laboran.', 'success');
+                  render();
+                }
+              }
+            ));
+          }
+          actions.append(makeButton('Lihat / cetak surat', 'btn-outline', () => {
+            window.location.href = `konfirmasi.html?loan=${encodeURIComponent(loan.id)}`;
+          }));
+          card.append(actions);
           list.appendChild(card);
         });
       }
@@ -810,7 +818,7 @@
 
   function initReports() {
     const container = document.getElementById('report-content');
-    if (!container || !requireStaff(container, true)) return;
+    if (!container || !requireStaff(container, ['admin'])) return;
 
     const inventory = getInventory();
     const loans = getLoans();
@@ -839,21 +847,23 @@
         item.kategori === 'alat' ? 'Alat' : 'Bahan',
         item.stock === null ? 'Tidak dicantumkan' : String(item.stock),
         item.stock === null ? '-' : String(availableStock(item)),
-        String(item.damaged || 0)
+        String(item.damaged || 0),
+        String(item.lost || 0)
       ].forEach((value) => row.appendChild(makeElement('td', '', value)));
       tableBody.appendChild(row);
     });
 
     document.getElementById('export-report-btn').addEventListener('click', () => {
       const rows = [
-        ['Nomor', 'Nama', 'Kategori', 'Stok', 'Tersedia', 'Rusak'],
+        ['Nomor', 'Nama', 'Kategori', 'Stok', 'Tersedia', 'Rusak', 'Hilang'],
         ...inventory.map((item) => [
           item.nomor,
           item.nama,
           item.kategori,
           item.stock ?? 'Tidak dicantumkan',
           availableStock(item) ?? '-',
-          item.damaged || 0
+          item.damaged || 0,
+          item.lost || 0
         ])
       ];
       const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -873,15 +883,35 @@
     getCurrentUser: currentUser
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
-    initLogin();
-    initDashboard();
-    initCatalog();
-    initLoanForm();
-    initConfirmation();
-    initVerification();
-    initReturns();
-    initHistory();
-    initReports();
+  document.addEventListener('DOMContentLoaded', async () => {
+    try {
+      await window.PinjamlabApi.ready;
+      const loginForm = document.getElementById('login-form');
+      if (loginForm) {
+        if (currentUser()) {
+          window.location.replace('dashboard.html');
+          return;
+        }
+        initLogin();
+        return;
+      }
+
+      if (!currentUser()) {
+        window.location.replace('index.html');
+        return;
+      }
+
+      initDashboard();
+      initCatalog();
+      initLoanForm();
+      initConfirmation();
+      initVerification();
+      initReturns();
+      initHistory();
+      initReports();
+    } catch (error) {
+      console.error('Gagal memuat data aplikasi dari MySQL.', error);
+      window.showToast(`Gagal memuat data dari server: ${error.message}`, 'warning');
+    }
   });
 })();

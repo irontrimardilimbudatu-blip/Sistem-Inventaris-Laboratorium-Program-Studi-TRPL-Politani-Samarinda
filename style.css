@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
 /* =========================================================
    PinjamLab — shared stylesheet
    Sistem Peminjaman Alat & Bahan Lab (TRPL Politani Samarinda)
@@ -542,36 +544,33 @@ img {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-md);
-  background: var(--primary);
+  overflow: hidden;
+  background: #f2f2f2;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
   flex-shrink: 0;
 }
-.brand-mark svg {
-  width: 22px;
-  height: 22px;
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .brand-row .brand-name {
   font-size: 20px;
   font-weight: 700;
   color: var(--heading);
 }
-.brand-row .scope {
+.brand-row .institution-logo {
   margin-left: auto;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.brand-row .scope img {
-  width: 36px;
-  height: 36px;
+  width: 88px;
+  height: 42px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: #172554;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 /* ---------- Greeting / CTA (Dashboard) ---------- */
